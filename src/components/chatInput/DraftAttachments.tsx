@@ -5,6 +5,7 @@ import { useUploads, type UploadTask } from '../../services/attachments.js'
 import type { DraftAttachment } from '../../services/chat/drafts.js'
 import { IconCloseFill14, IconRefreshOutline16 } from '../base/icons.js'
 import { Tooltip } from '../base/Tooltip.js'
+import { attachmentView } from '../files/attachmentView.js'
 import { FileCard } from '../files/FileCard.js'
 import { useFileView } from '../files/useFileView.js'
 import styles from './ChatInput.module.css'
@@ -55,7 +56,11 @@ const AttachmentItem = ({
   onCrop: () => void
 }) => {
   const t = useTranslate()
-  const { image, url, open } = useFileView(item.file, item.file.name, onCrop)
+  // 三个都改过名：这个组件里 `status` 已经是上传状态，别覆盖它
+  const { status: view, url, image: viewImage, open } = useFileView(item.file, item.file.name, {
+    onCrop,
+  })
+  const kind = attachmentView({ image: viewImage, status: view })
   const task = useUploads((state) => state.tasks[item.id] ?? UPLOADING)
   const status = task.status
   const error = task.status === 'error' ? t(task.error.key, task.error.params) : undefined
@@ -66,7 +71,7 @@ const AttachmentItem = ({
   // 「上传失败」只显示重试图标，其余原因写在图片上：可重试时在图标下方，不可重试时贴底
   const showReason = failed && error !== undefined && error !== t('uploadFileStatusFailed')
   const preview = url ? <img src={url} alt={item.file.name} /> : null
-  return image && url !== null ? (
+  return kind !== 'file' ? (
     <div
       className={clsx(styles.attachment, failed && styles.attachmentFailed)}
       title={error ?? item.file.name}

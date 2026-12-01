@@ -40,6 +40,32 @@ const toBase64 = (blob: Blob) =>
 const CHUNK_SIZE = 3 * 1024 * 1024
 
 /**
+ * 把 Blob 分块写进应用缓存目录，返回它的 `file://` 地址。
+ *
+ * 只写缓存、不交出去：分享面板（`shareBlob`）和存相册（`saveImage`）都先落到这里，
+ * 再各自把地址交给系统。
+ */
+export const writeCacheFile = async (
+  blob: Blob,
+  name: string,
+  /** 写缓存文件时按块回报进度（已写字节 / 总字节）；80MB 要分二十多块，不给反馈就是干等 */
+  onProgress?: (written: number, total: number) => void,
+): Promise<string> => {
+  for (let offset = 0; offset <= blob.size; offset += CHUNK_SIZE) {
+    const data = await toBase64(blob.slice(offset, offset + CHUNK_SIZE))
+    if (offset === 0) {
+      // 第一块用 writeFile 覆盖同名旧文件，后续块接着追加
+      await Filesystem.writeFile({ path: name, data, directory: Directory.Cache })
+    } else {
+      await Filesystem.appendFile({ path: name, data, directory: Directory.Cache })
+    }
+    onProgress?.(Math.min(blob.size, offset + CHUNK_SIZE), blob.size)
+  }
+  const { uri } = await Filesystem.getUri({ path: name, directory: Directory.Cache })
+  return uri
+}
+
+/**
  * 把 Blob 交给系统处理，返回**用户有没有真的把它交出去**。
  * 原生容器没有下载管理器接管 <a download>，也没有可用于 _blank 的窗口管理，
  * 因此写入应用缓存目录后交给系统分享面板：用户可以存到文件管理器，或选择其他应用打开。
@@ -58,17 +84,7 @@ export const shareBlob = async (
     downloadInBrowser(blob, name)
     return true
   }
-  for (let offset = 0; offset <= blob.size; offset += CHUNK_SIZE) {
-    const data = await toBase64(blob.slice(offset, offset + CHUNK_SIZE))
-    if (offset === 0) {
-      // 第一块用 writeFile 覆盖同名旧文件，后续块接着追加
-      await Filesystem.writeFile({ path: name, data, directory: Directory.Cache })
-    } else {
-      await Filesystem.appendFile({ path: name, data, directory: Directory.Cache })
-    }
-    onProgress?.(Math.min(blob.size, offset + CHUNK_SIZE), blob.size)
-  }
-  const { uri } = await Filesystem.getUri({ path: name, directory: Directory.Cache })
+  const uri = await writeCacheFile(blob, name, onProgress)
   try {
     await Share.share({ title: name, files: [uri] })
     return true

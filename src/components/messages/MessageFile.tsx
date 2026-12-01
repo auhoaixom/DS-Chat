@@ -4,7 +4,9 @@ import { useTranslate } from '../../i18n/index.js'
 import { useUploads } from '../../services/attachments.js'
 import type { FileAttachment } from '../../services/chat/types.js'
 import { IconPhotoErrorFill20, IconRefreshOutline16 } from '../base/icons.js'
+import { showToast } from '../base/toastState.js'
 import { Tooltip } from '../base/Tooltip.js'
+import { attachmentView, isImageAttachment } from '../files/attachmentView.js'
 import { FileCard } from '../files/FileCard.js'
 import { useFileView } from '../files/useFileView.js'
 import styles from './MessageFile.module.css'
@@ -24,6 +26,9 @@ const useUploadState = (file: FileAttachment) =>
  * - 图片：纯图片显示 120×120 缩略图，与文件混排时为 64×64；上传中显示 loading 蒙层，
  *   上传失败显示品牌色描边 + 中心重试图标（可重试）或 photo-error 图标（不可重试）。
  * - 文件：显示文件卡片。
+ *
+ * 类型与原件分开判（见 `attachmentView`）：图片的原件还没读到时给占位，读不到时也说清楚，
+ * 不再退化成一张点了没反应的"附件卡片"。
  */
 export const MessageFile = ({
   file,
@@ -34,7 +39,9 @@ export const MessageFile = ({
   onRetry: (() => void) | null
 }) => {
   const t = useTranslate()
-  const { image, url, open } = useFileView(file.id, file.name)
+  const image = isImageAttachment(file)
+  const { status, url, open } = useFileView(file.id, file.name, { image })
+  const kind = attachmentView({ image, status })
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const upload = useUploadState(file)
   const uploading = upload?.status === 'uploading'
@@ -44,7 +51,7 @@ export const MessageFile = ({
 
   const retry = retryable ? onRetry : null
 
-  if (image && url !== null) {
+  if (kind !== 'file') {
     const preview = url ? (
       failedUrl === url ? (
         <span className={styles.failedIcon} role="img" aria-label={file.name}>
@@ -112,6 +119,30 @@ export const MessageFile = ({
       )
     }
 
+    /**
+     * 原件不在这台设备上：给一个有说明的占位。
+     *
+     * 这一态以前是"悄悄退化成文件卡片"——看着像附件、点下去没反应，也没有任何解释。
+     * 现在点它会明说原因：原件只存在本机数据库里，删会话、清数据、换机之后就取不回来了
+     * （服务端只有 file_id，没有取内容的接口）。
+     */
+    if (kind === 'missing') {
+      const label = t('attachmentOriginalMissing')
+      return (
+        <button
+          type="button"
+          className={clsx(styles.image, styles.imageThumb)}
+          title={label}
+          aria-label={label}
+          onClick={() => showToast({ key: 'attachmentOriginalMissing' })}
+        >
+          <span className={styles.failedIcon}>
+            <IconPhotoErrorFill20 />
+          </span>
+        </button>
+      )
+    }
+
     // 正常态：点击在应用内放大预览
     return open ? (
       <button
@@ -124,8 +155,8 @@ export const MessageFile = ({
         {preview}
       </button>
     ) : (
-      // 原件还没加载出来（极短暂）
-      <div className={styles.image} />
+      // 原件还在读：先占住位置，读完自己换成缩略图
+      <div className={clsx(styles.image, styles.imageThumb)} />
     )
   }
 

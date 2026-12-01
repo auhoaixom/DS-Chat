@@ -12,6 +12,7 @@
 
 | 版本 | 日期 | versionCode | APK | 变更 |
 |---|---|---|---|---|
+| v1.8.0 | 2026-12-01 | 111 | 有 | fix: keep a just-sent image openable, and rebuild the camera around a framed preview (v1.8.0) |
 | v1.7.0 | 2026-11-28 | 110 | 有 | feat: add a right drawer that lists the turns of the open chat (v1.7.0) |
 | v1.6.9 | 2026-11-27 | 109 | 有 | feat: freeze the compacted turns - no edits, no branch switches (v1.6.9) |
 | v1.6.8 | 2026-11-27 | 108 | 有 | fix: keep the context anchor alive after a compaction, and save it with the session (v1.6.8) |

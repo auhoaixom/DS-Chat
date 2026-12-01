@@ -14,12 +14,11 @@
   object-fit: contain;
 }
 
-.actions {
+/* 关闭留在右上：裁剪改用下方动作栏之后，这里只剩一个按钮，位置沿用旧习惯 */
+.close {
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 16px);
   right: 16px;
-  display: flex;
-  gap: 12px;
 }
 
 /* 深色实底 + 白色图标：白底截图上也看得见（浅色底衬会与白色图片融在一起） */
@@ -42,21 +41,50 @@
   }
 }
 
-/* 文件名同样加胶囊底衬，避免白字落在白色图片上 */
-.caption {
+/**
+ * 底部动作栏：裁剪（仅草稿）与保存到相册。
+ *
+ * 缩略图下方不再显示文件名——真正会被点开看的是图，不是名字；
+ * 空出来的高度留给这两个按钮，手指也落在够得着的地方。
+ */
+.actions {
   position: absolute;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
-  left: 50%;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  left: 16px;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+/* 带文字的动作按钮：深色胶囊 + 白字，落在任何图片上都看得清 */
+.pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   box-sizing: border-box;
-  max-width: calc(100% - 48px);
-  padding: 6px 14px;
+  height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 999px;
-  overflow: hidden;
-  background-color: rgba(0, 0, 0, 0.55);
+  background-color: rgba(0, 0, 0, 0.62);
   color: #fff;
-  font-size: 13px;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transform: translateX(-50%);
+  font: inherit;
+  font-size: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  &:active {
+    background-color: rgba(0, 0, 0, 0.78);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
 }

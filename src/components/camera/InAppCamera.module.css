@@ -1,42 +1,58 @@
+/* 与裁剪页同层；裁剪页在 DOM 中更靠后，叠在相机之上 */
 .overlay {
   position: fixed;
   inset: 0;
-  /* 与裁剪页同层；裁剪页在 DOM 中更靠后，叠在相机之上 */
   z-index: 1100;
   display: flex;
   flex-direction: column;
-  /* 取流期间只压暗底下的界面，不摆占位文字；画面就绪后转全黑并让视频淡入 */
-  background-color: rgba(0, 0, 0, 0.72);
-  transition: background-color 180ms ease;
-  touch-action: none;
+  background-color: #000;
   user-select: none;
 }
 
-.ready {
+/**
+ * 取景窗：只占屏幕上段，下面留给控制区。
+ *
+ * 高度按控件反推，不按拍脑袋的百分比：倍率行 30 + 轨道 44 + 间距 18 + 快门 72 + 底部 24 = 188，
+ * 底部安全区单独扣掉，免得手势条把控件顶上去压到画面。
+ * 按 62% 算会多出约 135px 的纯黑空白，而且取景窗越矮、视野裁得越多（25% → 7%）。
+ *
+ * `touch-action: none` 只能加在这里：双指缩放要连续收 move 事件，不能被页面滚动/缩放抢走；
+ * 加在整个浮层上会把下面那条滑杆一起锁死——祖先写了 none，子孙没法再放宽。
+ */
+.preview {
+  position: relative;
+  flex: none;
+  height: calc(100% - 188px - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
   background-color: #000;
+  touch-action: none;
 }
 
+/**
+ * 首帧没到之前不显示。
+ *
+ * 以前这里是 `opacity: 0` + 200ms 过渡 + `background-color: transparent`：透明元素照样占着
+ * 合成层，而它**自己的默认底色**会透出来盖在下面的黑底上——那就是"相机加载时的白色/灰色画面"，
+ * 一直持续到第一帧到达为止（这台机器上能有一两秒）。现在底色钉死成黑、去掉过渡，
+ * 并且由 `ready`（真正的首帧回调）来决定什么时候露出来。
+ *
+ * 不用 `visibility: hidden`：被隐藏的 video 在某些 WebView 上会停止解码，反而永远等不到首帧。
+ */
 .video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background-color: transparent;
+  background-color: #000;
   opacity: 0;
-  transition: opacity 200ms ease;
 }
 
 .ready .video {
   opacity: 1;
 }
 
-/* 前置摄像头预览是镜像的，抓图时同样镜像，保持一致 */
-.mirrored {
-  transform: scaleX(-1);
-}
-
-/* 快门瞬间的白闪 */
+/* 快门瞬间的白闪：只盖取景窗，别把下面的控制区一起闪白 */
 .flash {
   position: absolute;
   inset: 0;
@@ -54,38 +70,138 @@
   }
 }
 
+/* 顶栏只剩关闭，浮在取景窗左上角 */
 .header {
-  position: relative;
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 16px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
 }
 
-.footer {
-  position: relative;
+.controls {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 18px;
+  background-color: #000;
+}
+
+/* 缩放：快门正上方一条细轨，右侧跟着当前倍率 */
+.zoomRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  padding: 0 16px;
+}
+
+/**
+ * 自绘滑杆。
+ *
+ * 原来用的是原生 `<input type=range>`，这台机器的 WebView 里它只认"点轨道跳一下"，
+ * 拖动完全不跟手——连一个没有任何样式的裸 range 也拖不动（实测：注入一段 touch swipe，
+ * 值从 1 一点没变）。所以位置改由自己算：整条轨道都能按、能拖，手指移到轨道外也不断。
+ */
+.zoomTrack {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.zoomRail {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+.zoomFill {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.88);
+}
+
+.zoomThumb {
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
+  margin-left: -10px;
+  border-radius: 50%;
+  background-color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/**
+ * 缩放那一行：轨道占满可用宽度，倍率浮在它正上方居中。
+ *
+ * 倍率以前排在轨道右边、实占 34px，于是整条轨道被挤得偏左（中心 154，屏中心 180）。
+ * 想"整体居中"，数字就不能参与布局——改成绝对定位压在轨道上方的空隙里，
+ * 轨道自己从 16 铺到 344，中心正好 180。
+ *
+ * 这 26px 的空隙是给倍率用的：距画面 6px、距轨道 4px。再小的话数字就贴到拍摄画面下沿了
+ * （用户的反馈就是"太近"），所以取景窗相应让出 10px——仍是 76%，看不出来。
+ */
+.zoomRow {
+  position: relative;
+  padding: 30px 16px 0;
+}
+
+.zoomValue {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: max-content;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+}
+
+/**
+ * 底栏：[补光][快门][翻转]。
+ *
+ * 两侧按钮与快门的**边缘间距**定成 1 厘米：这块屏的 xdpi 是 260.28，
+ * 1cm = 102.5 物理 px = 51.2 CSS px，取 52px（稍大，保证"不少于一厘米"）。
+ * 之前用 `space-between` 撑满整行，实际间距是 84px（约 1.6 厘米），看着松散。
+ *
+ * 用居中 + gap 而不是撑满：屏幕上再宽，按钮也不会被推得离快门太远。
+ */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 52px;
+  padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 24px);
 }
 
 /* 控件等画面就绪再出现，取流期间不摆一排按不动的按钮 */
-.header,
+.zoomRow,
 .footer {
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms ease;
 }
 
-.ready .header,
+.ready .zoomRow,
 .ready .footer {
   opacity: 1;
   pointer-events: auto;
 }
 
-/* 顶栏与底栏按钮：44px 触摸热区，半透明黑底保证在浅色画面上也看得见 */
+/* 底栏按钮：44px 触摸热区，半透明黑底保证在浅色画面上也看得见 */
 .iconButton {
   display: flex;
   align-items: center;
@@ -95,7 +211,7 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background-color: rgba(0, 0, 0, 0.32);
+  background-color: rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.92);
   cursor: pointer;
 
@@ -105,7 +221,7 @@
   }
 
   &:active {
-    background-color: rgba(0, 0, 0, 0.5);
+    background-color: rgba(255, 255, 255, 0.22);
   }
 }
 
@@ -145,7 +261,7 @@
   opacity: 0.5;
 }
 
-/* 与左侧按钮对称，快门才会居中 */
+/* 与右侧翻转按钮对称，快门才会居中 */
 .spacer {
   width: 44px;
   height: 44px;

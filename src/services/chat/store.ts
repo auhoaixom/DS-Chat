@@ -850,10 +850,20 @@ export const sendMessage = (targetSessionId: string | null) => {
     updatedAt: now,
   }))
   if (files.length > 0) {
-    pendingFiles.set(sessionId, [
-      ...(pendingFiles.get(sessionId) ?? []),
-      ...files.map(({ id, blob }) => ({ id, blob })),
-    ])
+    const stored = files.map(({ id, blob }) => ({ id, blob }))
+    pendingFiles.set(sessionId, [...(pendingFiles.get(sessionId) ?? []), ...stored])
+    /*
+     * 原件先单独落一次盘，**必须赶在消息上屏之前把写事务建出来**。
+     *
+     * 紧接着的 updateSession 就让消息上屏了，而 `MessageFile` 挂载时立刻去 IndexedDB 读原件；
+     * IndexedDB 按事务创建顺序执行，读排在写前面就只能读到空。那一版的表现是：
+     * 刚发出的图片显示成一张点了没反应的附件卡片，切走会话再切回来才变回图片。
+     *
+     * 走 `saveSession` 那条路救不了：它要先 await sealSession 把整条会话加密一遍，
+     * 写事务建得比读还晚。这里只写 files 表、不碰加密，事务当场就建出来。
+     * 两条路写的是同一份字节，put 幂等，多写一次不影响结果。
+     */
+    void db.saveFiles(stored).catch(db.reportStorageError('save files'))
   }
   persist(sessionId)
   clearSentDraft(targetSessionId)
